@@ -1,5 +1,5 @@
 from __future__ import annotations
-import argparse, math, random
+import argparse, json, math, random
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -373,11 +373,12 @@ def summarize(raw):
       recovery_latency=('recovery_latency','mean'),containment_time=('containment_time','mean'),
       sla_violations=('sla_violations','mean'),resilience_score=('resilience_score','mean'),
       action_cost=('action_cost','mean'),communication_parameters=('communication_parameters','max'),
+      communication_bytes=('communication_bytes','max'),communication_mb=('communication_mb','max'),
       mean_reward=('reward','mean'),forecast_accuracy=('forecast_correct','mean'),correct_action_rate=('correct_action','mean')).reset_index()
     metrics=['recovery_success_rate','unresolved_incident_ratio','recovery_latency','containment_time','sla_violations','resilience_score','action_cost','mean_reward','forecast_accuracy','correct_action_rate']
     out=[]
     for (scenario,method),d in seed.groupby(['scenario','method']):
-        r={'scenario':scenario,'method':method,'n_training_seeds':len(d),'communication_parameters':d.communication_parameters.max()}
+        r={'scenario':scenario,'method':method,'n_training_seeds':len(d),'communication_parameters':d.communication_parameters.max(),'communication_bytes':d.communication_bytes.max(),'communication_mb':d.communication_mb.max()}
         for m in metrics:r[m+'_mean']=d[m].mean();r[m+'_ci95']=ci95(d[m])
         out.append(r)
     return seed,pd.DataFrame(out)
@@ -388,30 +389,72 @@ def plot_metric(seed,order,labels,metric,title,ylabel,path,scenario='nominal'):
         d=seed[(seed.method==m)&(seed.scenario==scenario)][metric];vals.append(d.mean());errs.append(ci95(d))
     plt.figure(figsize=(10,5.3));plt.bar(labels,vals,yerr=errs,capsize=4);plt.xticks(rotation=25,ha='right');plt.ylabel(ylabel);plt.title(title);plt.tight_layout();plt.savefig(path,dpi=220);plt.close()
 
+
+def load_config(path:Path):
+    with open(path, 'r', encoding='utf-8') as f:
+        cfg=json.load(f)
+    if int(cfg.get('fog_sites',3)) != 3:
+        raise ValueError('Current simulator defines exactly 3 heterogeneous fog-site topologies; set fog_sites=3.')
+    if int(cfg.get('nodes_per_site',12)) != 12:
+        raise ValueError('Current topology implementation defines 12 nodes per site; set nodes_per_site=12.')
+    return cfg
+
+def add_communication_units(df):
+    out=df.copy()
+    # Model parameters are exchanged as float32 tensors in the current PyTorch implementation.
+    out['communication_bytes']=out['communication_parameters'].astype(float)*4.0
+    out['communication_mb']=out['communication_bytes']/1_000_000.0
+    return out
+
+def write_protocol_snapshot(cfg, outdir:Path):
+    snap={
+        'config_source':'configs/default.json',
+        'matched_evaluation_streams':True,
+        'scenario_stream_seed_rule':'900000 + training_seed; identical across compared methods',
+        'confidence_interval':'two-sided Student-t 95% CI over seed-level aggregates',
+        'communication_accounting':'float32 model-parameter transmissions; upload + redistribution at each FedAvg round',
+        'limitations':[
+            'simulation-based digital twin; no real-network deployment validation',
+            'three fixed 12-node site topologies in the current study',
+            'communication metric excludes protocol/header overhead and compression'
+        ],
+        'configuration':cfg
+    }
+    (outdir/'evaluation_protocol.json').write_text(json.dumps(snap,indent=2),encoding='utf-8')
+
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--out',type=Path,default=Path('results'));args=ap.parse_args()
+    ap=argparse.ArgumentParser()
+    ap.add_argument('--out',type=Path,default=Path('results'))
+    ap.add_argument('--config',type=Path,default=Path('configs/default.json'))
+    args=ap.parse_args()
+    cfg=load_config(args.config)
     args.out.mkdir(parents=True,exist_ok=True);figdir=args.out.parent/'figures';figdir.mkdir(parents=True,exist_ok=True);torch.set_num_threads(1)
     methods=['no_healing','random','rule_based','local_dqn','centralized_dqn','fedrl_no_dt','twinheal_flat','graph_fedrl_no_dt','twinheal_graph_refined']
     labels=['No healing','Random','Rule based','Local DQN','Centralized DQN','FedRL no DT','TwinHeal flat','Graph-FedRL no DT','Refined Graph+DT']
-    seeds=[2026,2027,2028,2029,2030];rows=[];trained={}
+    seeds=[int(x) for x in cfg['training_seeds']];rows=[];trained={}
+    nominal_n=int(cfg['nominal_evaluation_cases_per_site'])
+    robust_n=int(cfg['robustness_evaluation_cases_per_site'])
+    qualities=[float(x) for x in cfg['forecast_quality_levels']]
+    write_protocol_snapshot(cfg,args.out)
     for seed in seeds:
         for method in methods:
             print(seed,method,flush=True)
             agents,comm=train_method(method,seed)
             trained[(seed,method)]=(agents,comm)
-            rows.extend(evaluate_with_agents(method,seed,agents,comm))
-    nominal=pd.DataFrame(rows)
+            rows.extend(evaluate_with_agents(method,seed,agents,comm,n_eval=nominal_n))
+    nominal=add_communication_units(pd.DataFrame(rows))
     nominal.to_csv(args.out/'nominal_raw_results.csv',index=False)
     seed_nom,summ_nom=summarize(nominal)
     seed_nom.to_csv(args.out/'nominal_seed_level_results.csv',index=False)
     summ_nom.to_csv(args.out/'nominal_summary_mean_ci.csv',index=False)
 
     # Controlled robustness conditions use the same trained policies and held-out scenario streams.
+    rcfg=cfg['robustness_conditions']
     stress_specs={
-        'high_severity':dict(severity_shift=.10),
-        'high_load':dict(load_shift=.10),
-        'high_cascade':dict(cascade_shift=.10),
-        'degraded_forecast':dict(force_quality=.60),
+        'high_severity':dict(severity_shift=float(rcfg['high_severity']['severity_shift'])),
+        'high_load':dict(load_shift=float(rcfg['high_load']['load_shift'])),
+        'high_cascade':dict(cascade_shift=float(rcfg['high_cascade']['cascade_shift'])),
+        'degraded_forecast':dict(force_quality=float(rcfg['degraded_forecast']['forecast_quality'])),
     }
     robust_rows=[]
     focus=['centralized_dqn','fedrl_no_dt','twinheal_flat','graph_fedrl_no_dt','twinheal_graph_refined']
@@ -419,16 +462,16 @@ def main():
         for method in focus:
             agents,comm=trained[(seed,method)]
             for tag,kw in stress_specs.items():
-                robust_rows.extend(evaluate_with_agents(method,seed,agents,comm,n_eval=30,scenario_tag=tag,**kw))
-    robust=pd.DataFrame(robust_rows);robust.to_csv(args.out/'robustness_raw_results.csv',index=False)
+                robust_rows.extend(evaluate_with_agents(method,seed,agents,comm,n_eval=robust_n,scenario_tag=tag,**kw))
+    robust=add_communication_units(pd.DataFrame(robust_rows));robust.to_csv(args.out/'robustness_raw_results.csv',index=False)
     seed_rob,summ_rob=summarize(robust);seed_rob.to_csv(args.out/'robustness_seed_level_results.csv',index=False);summ_rob.to_csv(args.out/'robustness_summary_mean_ci.csv',index=False)
 
     # Forecast-quality sensitivity for the refined graph+DT policy.
-    sens=[];qualities=[.55,.70,.85,.95]
+    sens=[]
     for seed in seeds:
         agents,comm=trained[(seed,'twinheal_graph_refined')]
         for q in qualities:
-            r=evaluate_with_agents('twinheal_graph_refined',seed,agents,comm,n_eval=30,force_quality=q,scenario_tag=f'forecast_{q:.2f}')
+            r=evaluate_with_agents('twinheal_graph_refined',seed,agents,comm,n_eval=robust_n,force_quality=q,scenario_tag=f'forecast_{q:.2f}')
             d=pd.DataFrame(r);sens.append({'training_seed':seed,'quality':q,'recovery_success_rate':d.success.mean(),
                 'resilience_score':d.resilience_score.mean(),'sla_violations':d.sla_violations.mean(),
                 'forecast_accuracy':d.forecast_correct.mean(),'correct_action_rate':d.correct_action.mean()})
@@ -441,6 +484,16 @@ def main():
 
     plot_metric(seed_nom,methods,labels,'recovery_success_rate','Recovery success under nominal evaluation','Rate',figdir/'recovery_success_rate.png')
     plot_metric(seed_nom,methods,labels,'resilience_score','Resilience under nominal evaluation','Score',figdir/'resilience_score.png')
+    plot_metric(seed_nom,methods,labels,'sla_violations','SLA violations under nominal evaluation','Mean violation magnitude',figdir/'sla_violations.png')
+    plot_metric(seed_nom,methods,labels,'recovery_latency','Recovery latency under nominal evaluation','Decision epochs',figdir/'recovery_latency.png')
+    plot_metric(seed_nom,methods,labels,'unresolved_incident_ratio','Unresolved incident ratio under nominal evaluation','Ratio',figdir/'unresolved_incident_ratio.png')
+    plot_metric(seed_nom,methods,labels,'containment_time','Containment time under nominal evaluation','Decision epochs',figdir/'containment_time.png')
+    # Communication is reported separately because non-federated baselines do not exchange model parameters.
+    comm_methods=['fedrl_no_dt','twinheal_flat','graph_fedrl_no_dt','twinheal_graph_refined']
+    comm_labels=['FedRL no DT','TwinHeal flat','Graph-FedRL no DT','Refined Graph+DT']
+    comm_vals=[seed_nom[(seed_nom.method==m)&(seed_nom.scenario=='nominal')].communication_mb.max() for m in comm_methods]
+    plt.figure(figsize=(7.5,4.8));plt.bar(comm_labels,comm_vals);plt.ylabel('Model communication (MB)');plt.title('Federated model communication per training run');plt.xticks(rotation=20,ha='right');plt.tight_layout();plt.savefig(figdir/'communication_cost_mb.png',dpi=220);plt.close()
+    summ_nom.sort_values('method').to_csv(args.out/'baseline_comparison_nominal.csv',index=False)
     ab=['fedrl_no_dt','twinheal_flat','graph_fedrl_no_dt','twinheal_graph_refined'];abl=['FedRL no DT','TwinHeal flat','Graph-FedRL no DT','Refined Graph+DT']
     plot_metric(seed_nom,ab,abl,'resilience_score','Architecture ablation: resilience','Score',figdir/'architecture_ablation_resilience.png')
     plot_metric(seed_nom,ab,abl,'recovery_success_rate','Architecture ablation: recovery success','Rate',figdir/'architecture_ablation_recovery.png')
