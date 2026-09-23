@@ -1,24 +1,14 @@
 # TwinHeal-FedRL
 
-TwinHeal-FedRL is a simulation-based research implementation for studying self-healing fog networks using federated deep reinforcement learning, graph-aware state representations, and digital-twin forecast assistance.
+TwinHeal-FedRL is a simulation-based research implementation for evaluating self-healing policies in heterogeneous fog networks using deep reinforcement learning, graph-aware state representations, federated model aggregation, and digital-twin forecast assistance.
 
-## Current scope
+## Implemented scope
 
-The repository contains the executable implementation used for the current manuscript experiments. The simulator models three heterogeneous fog sites with 12 nodes per site and evaluates incident-recovery policies for node failure, load surge, link failure, service degradation, and compromised-node scenarios.
+The repository models three heterogeneous fog sites with 12 nodes per site. Five incident classes are evaluated: node failure, load surge, link failure, service degradation, and compromised fog node. Recovery decisions use six high-level actions: restart, reroute, repair link, replicate, isolate, and no action.
 
-The current implementation includes:
+Implemented learning variants include local DQN, centralized DQN, federated DQN with weighted FedAvg, a flat-state digital-twin-assisted federated DQN, graph-aware federated DQN without digital-twin assistance, and graph-aware digital-twin-assisted federated DQN.
 
-- local and centralized DQN baselines;
-- federated DQN with weighted FedAvg;
-- digital-twin-assisted proactive recovery;
-- a graph-aware DQN controller using message passing and target-conditioned graph pooling;
-- explicit digital-twin forecast uncertainty / forecast-quality sensitivity;
-- topology-sensitive recovery effects;
-- matched repeated-seed evaluation;
-- controlled robustness checks; and
-- Student-t 95% confidence intervals computed from seed-level aggregates.
-
-The digital twin is simulation-based. The current robustness experiments are controlled simulator shifts and should not be interpreted as real-world deployment validation.
+The graph controller uses two message-passing layers followed by target-node, mean, and max pooling. The digital-twin signal is intentionally imperfect and is evaluated under several forecast-quality settings.
 
 ## Repository structure
 
@@ -26,16 +16,18 @@ The digital twin is simulation-based. The current robustness experiments are con
 TwinHeal-FedRL/
 ├── README.md
 ├── requirements.txt
+├── configs/
+│   └── default.json
 ├── src/
 │   └── twinheal_refinement_experiment.py
 ├── experiments/
 │   ├── README.md
 │   └── run_all.py
-├── configs/
-│   └── default.json
 ├── results/
 ├── figures/
-└── tests/
+├── tests/
+└── docs/
+    └── REPRODUCIBILITY.md
 ```
 
 ## Installation
@@ -46,13 +38,23 @@ source .venv/bin/activate   # Windows: .venv\\Scripts\\activate
 pip install -r requirements.txt
 ```
 
-## Reproduce the experiments
+## Reproduce experiments
 
 ```bash
 python experiments/run_all.py
 ```
 
-The run regenerates the CSV outputs in `results/` and figures in `figures/`.
+This regenerates the CSV outputs in `results/` and comparison figures in `figures/`.
+
+## Evaluation protocol
+
+The nominal evaluation uses five independent training seeds (2026--2030) and 45 matched held-out cases per fog site for each method. Controlled stress tests cover higher incident severity, higher background load, higher cascade risk, and degraded digital-twin forecast quality. Reported uncertainty is a two-sided Student-t 95% confidence interval computed over seed-level aggregates.
+
+Federated communication is reported as transmitted parameter count and approximate float32 model payload. The payload estimate excludes transport headers, serialization overhead, retransmissions, and compression.
+
+## Current experimental interpretation
+
+The implementation is designed to keep the manuscript aligned with executable experiments. In the current configuration, centralized and local DQN baselines achieve higher nominal recovery performance than the graph-aware digital-twin-assisted federated controller. The repository therefore reports the observed trade-offs directly rather than assuming that additional graph or digital-twin components necessarily improve performance.
 
 ## Tests
 
@@ -60,10 +62,4 @@ The run regenerates the CSV outputs in `results/` and figures in `figures/`.
 pytest -q
 ```
 
-## Evaluation design
-
-The nominal evaluation uses five independent training seeds (2026–2030) and 45 matched evaluation cases per fog site for each method. The controlled robustness checks evaluate increased incident severity, background load, cascade risk, and degraded digital-twin forecast quality. Forecast-quality sensitivity is evaluated at configured quality levels 0.55, 0.70, 0.85, and 0.95. Confidence intervals are calculated from seed-level aggregates using the Student-t distribution.
-
-## Current interpretation
-
-The stricter topology-sensitive experiments are diagnostic rather than final performance claims. In the current configuration, the graph-aware digital-twin-assisted controller does not outperform all simpler learned baselines. This result is retained because it identifies the graph-policy/training stage as the main refinement target and keeps the manuscript aligned with the executable experiments.
+ and keeps the manuscript aligned with the executable experiments.
