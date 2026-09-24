@@ -61,5 +61,3 @@ The implementation is designed to keep the manuscript aligned with executable ex
 ```bash
 pytest -q
 ```
-
- and keeps the manuscript aligned with the executable experiments.
