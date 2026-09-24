@@ -430,7 +430,7 @@ def main():
     cfg=load_config(args.config)
     args.out.mkdir(parents=True,exist_ok=True);figdir=args.out.parent/'figures';figdir.mkdir(parents=True,exist_ok=True);torch.set_num_threads(1)
     methods=['no_healing','random','rule_based','local_dqn','centralized_dqn','fedrl_no_dt','twinheal_flat','graph_fedrl_no_dt','twinheal_graph_refined']
-    labels=['No healing','Random','Rule based','Local DQN','Centralized DQN','FedRL no DT','TwinHeal flat','Graph-FedRL no DT','Refined Graph+DT']
+    labels=['No healing','Random','Rule based','Local DQN','Centralized DQN','FedRL no DT','TwinHeal flat','Graph-FedRL no DT','Graph+DT']
     seeds=[int(x) for x in cfg['training_seeds']];rows=[];trained={}
     nominal_n=int(cfg['nominal_evaluation_cases_per_site'])
     robust_n=int(cfg['robustness_evaluation_cases_per_site'])
@@ -490,11 +490,11 @@ def main():
     plot_metric(seed_nom,methods,labels,'containment_time','Containment time under nominal evaluation','Decision epochs',figdir/'containment_time.png')
     # Communication is reported separately because non-federated baselines do not exchange model parameters.
     comm_methods=['fedrl_no_dt','twinheal_flat','graph_fedrl_no_dt','twinheal_graph_refined']
-    comm_labels=['FedRL no DT','TwinHeal flat','Graph-FedRL no DT','Refined Graph+DT']
+    comm_labels=['FedRL no DT','TwinHeal flat','Graph-FedRL no DT','Graph+DT']
     comm_vals=[seed_nom[(seed_nom.method==m)&(seed_nom.scenario=='nominal')].communication_mb.max() for m in comm_methods]
     plt.figure(figsize=(7.5,4.8));plt.bar(comm_labels,comm_vals);plt.ylabel('Model communication (MB)');plt.title('Federated model communication per training run');plt.xticks(rotation=20,ha='right');plt.tight_layout();plt.savefig(figdir/'communication_cost_mb.png',dpi=220);plt.close()
     summ_nom.sort_values('method').to_csv(args.out/'baseline_comparison_nominal.csv',index=False)
-    ab=['fedrl_no_dt','twinheal_flat','graph_fedrl_no_dt','twinheal_graph_refined'];abl=['FedRL no DT','TwinHeal flat','Graph-FedRL no DT','Refined Graph+DT']
+    ab=['fedrl_no_dt','twinheal_flat','graph_fedrl_no_dt','twinheal_graph_refined'];abl=['FedRL no DT','TwinHeal flat','Graph-FedRL no DT','Graph+DT']
     plot_metric(seed_nom,ab,abl,'resilience_score','Architecture ablation: resilience','Score',figdir/'architecture_ablation_resilience.png')
     plot_metric(seed_nom,ab,abl,'recovery_success_rate','Architecture ablation: recovery success','Rate',figdir/'architecture_ablation_recovery.png')
     plt.figure(figsize=(7.2,4.8));plt.errorbar(qagg.quality,qagg.resilience,yerr=qagg.resilience_ci,marker='o',capsize=4);plt.xlabel('Configured digital-twin forecast quality');plt.ylabel('Resilience score');plt.title('Forecast-quality sensitivity');plt.ylim(0,1);plt.tight_layout();plt.savefig(figdir/'forecast_quality_sensitivity.png',dpi=220);plt.close()
@@ -504,7 +504,7 @@ def main():
     order=['high_severity','high_load','high_cascade','degraded_forecast'];
     vals=[seed_rob[(seed_rob.method=='twinheal_graph_refined')&(seed_rob.scenario==s)].resilience_score.mean() for s in order]
     errs=[ci95(seed_rob[(seed_rob.method=='twinheal_graph_refined')&(seed_rob.scenario==s)].resilience_score) for s in order]
-    plt.figure(figsize=(8,4.8));plt.bar(['High severity','High load','High cascade','Forecast q=0.60'],vals,yerr=errs,capsize=4);plt.ylabel('Resilience score');plt.title('Refined Graph+DT robustness checks');plt.xticks(rotation=20,ha='right');plt.tight_layout();plt.savefig(figdir/'robustness_resilience.png',dpi=220);plt.close()
+    plt.figure(figsize=(8,4.8));plt.bar(['High severity','High load','High cascade','Forecast q=0.60'],vals,yerr=errs,capsize=4);plt.ylabel('Resilience score');plt.title('Graph+DT robustness checks');plt.xticks(rotation=20,ha='right');plt.tight_layout();plt.savefig(figdir/'robustness_resilience.png',dpi=220);plt.close()
 
     print('\nNOMINAL SUMMARY\n',summ_nom.to_string(index=False))
     print('\nROBUSTNESS SUMMARY\n',summ_rob.to_string(index=False))
