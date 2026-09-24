@@ -32,6 +32,7 @@ TwinHeal-FedRL/
 
 ## Installation
 
+Python 3.10 or later is recommended.
 ```bash
 python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\\Scripts\\activate
