@@ -1,0 +1,59 @@
+{
+  "config_source": "configs/default.json",
+  "matched_evaluation_streams": true,
+  "scenario_stream_seed_rule": "900000 + training_seed; identical across compared methods",
+  "confidence_interval": "two-sided Student-t 95% CI over seed-level aggregates",
+  "communication_accounting": "float32 model-parameter transmissions; upload + redistribution at each FedAvg round",
+  "limitations": [
+    "simulation-based digital twin; no real-network deployment validation",
+    "three fixed 12-node site topologies in the current study",
+    "communication metric excludes protocol/header overhead and compression"
+  ],
+  "configuration": {
+    "project": "TwinHeal-FedRL",
+    "fog_sites": 3,
+    "nodes_per_site": 12,
+    "training_seeds": [
+      2026,
+      2027,
+      2028,
+      2029,
+      2030
+    ],
+    "nominal_evaluation_cases_per_site": 45,
+    "robustness_evaluation_cases_per_site": 30,
+    "forecast_quality_levels": [
+      0.55,
+      0.7,
+      0.85,
+      0.95
+    ],
+    "robustness_conditions": {
+      "high_severity": {
+        "severity_shift": 0.1
+      },
+      "high_load": {
+        "load_shift": 0.1
+      },
+      "high_cascade": {
+        "cascade_shift": 0.1
+      },
+      "degraded_forecast": {
+        "forecast_quality": 0.6
+      }
+    },
+    "reporting": {
+      "confidence_interval": "Student-t 95% CI over seed-level aggregates",
+      "primary_metrics": [
+        "recovery_success_rate",
+        "unresolved_incident_ratio",
+        "recovery_latency",
+        "containment_time",
+        "sla_violations",
+        "resilience_score",
+        "action_cost",
+        "mean_reward"
+      ]
+    }
+  }
+}
